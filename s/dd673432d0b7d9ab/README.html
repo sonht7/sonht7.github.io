@@ -1,0 +1,172 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Cài DaVinci Resolve trên Ubuntu (GPU AMD)</title><style>
+:root{--bg:#fff;--fg:#1f2328;--mut:#59636e;--bd:#d1d9e0;--code:#f6f8fa;--a:#0969da}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mut:#9198a1;--bd:#3d444d;--code:#151b23;--a:#4493f8}}
+body{background:var(--bg);color:var(--fg);margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 16px 64px}
+a{color:var(--a)}h1,h2{border-bottom:1px solid var(--bd);padding-bottom:.3em}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--code);border-radius:6px}
+code{padding:.15em .35em}pre{padding:14px;overflow:auto}pre code{padding:0;background:none}
+table{border-collapse:collapse;display:block;overflow:auto;max-width:100%}th,td{border:1px solid var(--bd);padding:6px 12px}
+th{background:var(--code)}blockquote{margin:0;padding:0 1em;color:var(--mut);border-left:4px solid var(--bd)}
+img{max-width:100%}hr{border:0;border-top:1px solid var(--bd)}
+@media print{main{max-width:none}}
+</style></head><body><main>
+<h1>Cài DaVinci Resolve trên Ubuntu (GPU AMD)</h1>
+<p>Bộ script cài <strong>DaVinci Resolve</strong> (Free hoặc Studio) trên Ubuntu, đã xử lý sẵn 3 vấn
+đề &quot;khó tính&quot; của Resolve trên Linux.</p>
+<blockquote>
+<p>Môi trường đã kiểm chứng: <strong>Ubuntu 26.04, kernel 7.0, AMD Radeon RX 580 (Polaris),
+Mesa 26 (Rusticl), session Wayland.</strong></p>
+</blockquote>
+<hr />
+<h2>⚠️ 3 điều phải biết trước khi cài</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Vấn đề</th>
+<th>Cách script xử lý</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>Bản FREE không đọc/xuất H.264 &amp; H.265</strong> trên Linux. Video điện thoại / screen record import vào sẽ báo <em>Media Offline</em>.</td>
+<td>Dùng <code>02_transcode_media.sh</code> chuyển sang <strong>DNxHR</strong> để dựng, rồi chuyển ngược về H.264 khi xong. Bản <strong>Studio</strong> thì không bị giới hạn này.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Wayland</strong> hay làm Resolve <strong>đen màn hình</strong>.</td>
+<td>Launcher tự ép chạy qua <strong>XWayland</strong> (<code>QT_QPA_PLATFORM=xcb</code>).</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>RX 580 (Polaris)</strong> đã bị <strong>ROCm bỏ hỗ trợ</strong> → thiếu OpenCL thì Resolve không chạy.</td>
+<td>Dùng <strong>Rusticl</strong> (có sẵn trong Mesa 26), bật bằng <code>RUSTICL_ENABLE=radeonsi</code>.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Các bước cài</h2>
+<h3>Bước 1 — Tải file cài (thủ công, bắt buộc)</h3>
+<p>Trang tải <strong>bắt buộc đăng ký form</strong> nên không thể tải tự động:</p>
+<ol>
+<li>Mở: https://www.blackmagicdesign.com/products/davinciresolve</li>
+<li>Bấm <strong>Download</strong> → chọn <strong>Linux</strong>.
+<ul>
+<li><strong>DaVinci Resolve</strong> = bản Free.</li>
+<li><strong>DaVinci Resolve Studio</strong> = bản trả phí (≈295 USD, hỗ trợ H.264/HEVC).</li>
+</ul>
+</li>
+<li>Điền form → tải về file dạng <code>DaVinci_Resolve_&lt;phiên_bản&gt;_Linux.zip</code>
+(mặc định vào <code>~/Downloads</code>).</li>
+</ol>
+<h3>Bước 2 — Chạy script cài</h3>
+<blockquote>
+<p>Chạy bằng <strong>user thường</strong>, KHÔNG dùng <code>sudo</code>. Script tự gọi <code>sudo</code> từng bước.</p>
+</blockquote>
+<pre><code class="language-bash">cd &quot;9-GUIDE/davinci-resolve-ubuntu&quot;
+
+# Trỏ thẳng tới file đã tải:
+bash 01_install_davinci_resolve.sh ~/Downloads/DaVinci_Resolve_*_Linux.zip
+
+# Hoặc để trống, script tự dò trong ~/Downloads và /mnt/data:
+bash 01_install_davinci_resolve.sh
+</code></pre>
+<p>Script sẽ chạy lần lượt (xem tiến độ trực tiếp trên terminal):</p>
+<ol>
+<li>Kiểm tra môi trường (GPU AMD, dung lượng, RAM).</li>
+<li>Cài thư viện phụ thuộc + <strong>OpenCL Rusticl</strong>.</li>
+<li>Giải nén &amp; <strong>cài im lặng</strong> vào <code>/opt/resolve</code>.</li>
+<li><strong>Vô hiệu hoá lib glib đóng kèm</strong> (tránh xung đột → Resolve mở được).</li>
+<li>Tạo launcher <code>davinci-resolve</code> (ép XWayland + bật Rusticl) và sửa icon menu.</li>
+<li>Kiểm tra OpenCL đã nhận GPU chưa.</li>
+</ol>
+<h3>Bước 3 — Mở phần mềm</h3>
+<pre><code class="language-bash">davinci-resolve
+</code></pre>
+<p>Hoặc tìm <strong>DaVinci Resolve</strong> trong menu ứng dụng. Lần đầu mở hơi lâu (~30–60s) do
+tạo cache — bình thường.</p>
+<hr />
+<h2>Quy trình dựng với bản FREE (vì giới hạn H.264/HEVC)</h2>
+<pre><code class="language-bash"># 1) Chuyển video nguồn sang DNxHR để import vào Resolve:
+bash 02_transcode_media.sh to-edit ~/Videos/quay_dien_thoai.mp4
+#    → tạo quay_dien_thoai_DNxHR.mov  (import file .mov này vào Resolve)
+
+# (hoặc cả thư mục)
+bash 02_transcode_media.sh batch-edit ~/Videos/du_an
+
+# 2) Dựng xong, render trong Resolve ra DNxHR/ProRes (KHÔNG render H.264 được).
+
+# 3) Chuyển bản render về H.264 .mp4 để chia sẻ:
+bash 02_transcode_media.sh to-h264 ~/Videos/ban_render.mov
+</code></pre>
+<blockquote>
+<p>Bản <strong>Studio</strong> import/xuất H.264/HEVC trực tiếp, không cần các bước transcode này.</p>
+</blockquote>
+<hr />
+<h2>Troubleshooting</h2>
+<p><strong>Mở Resolve bị đen màn hình / crash ngay</strong></p>
+<ul>
+<li>Launcher đã ép <code>QT_QPA_PLATFORM=xcb</code>. Nếu chạy thủ công, nhớ dùng lệnh
+<code>davinci-resolve</code> (không gọi thẳng <code>/opt/resolve/bin/resolve</code>).</li>
+<li>Kiểm tra XWayland có sẵn: <code>echo $XDG_SESSION_TYPE</code> (Wayland là đúng, XWayland tự có).</li>
+</ul>
+<p><strong>Báo &quot;GPU không hỗ trợ&quot; / OpenCL lỗi</strong></p>
+<pre><code class="language-bash">RUSTICL_ENABLE=radeonsi clinfo -l      # phải thấy GPU AMD/Radeon
+</code></pre>
+<ul>
+<li>Nếu trống: kiểm tra ICD <code>ls /etc/OpenCL/vendors/</code> (cần có <code>rusticl.icd</code> hoặc <code>mesa.icd</code>).</li>
+<li>Thử fallback trong launcher: sửa <code>RUSTICL_ENABLE=radeonsi</code> → <code>radeonsi,llvmpipe</code>.</li>
+<li>Phương án cuối (nặng, không khuyến nghị cho 26.04): cài <strong>amdgpu-pro</strong> OpenCL từ AMD.</li>
+</ul>
+<p><strong>Vẫn không mở được sau khi cài</strong></p>
+<ul>
+<li>Chạy thẳng để xem log lỗi thư viện:<pre><code class="language-bash">QT_QPA_PLATFORM=xcb /opt/resolve/bin/resolve
+</code></pre>
+</li>
+<li>Nếu lỗi liên quan <code>libglib/libgio</code> → kiểm tra <code>/opt/resolve/libs/disabled/</code> đã có
+các file đó chưa (Bước 4 của script).</li>
+</ul>
+<p><strong>Import video báo Media Offline (màu đỏ)</strong></p>
+<ul>
+<li>Đó là H.264/HEVC trên bản Free → dùng <code>02_transcode_media.sh to-edit</code>.</li>
+</ul>
+<hr />
+<h2>Gỡ cài đặt</h2>
+<pre><code class="language-bash"># Trình gỡ chính thức của BMD (nếu có):
+sudo /opt/resolve/installer -u -y 2&gt;/dev/null || true
+
+# Dọn thủ công:
+sudo rm -rf /opt/resolve
+sudo rm -f /usr/local/bin/davinci-resolve
+sudo rm -f /usr/share/applications/com.blackmagicdesign.resolve.desktop
+sudo update-desktop-database /usr/share/applications
+</code></pre>
+<hr />
+<h2>File trong thư mục này</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Mô tả</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>01_install_davinci_resolve.sh</code></td>
+<td>Cài Resolve + OpenCL + launcher (chạy bằng user thường).</td>
+</tr>
+<tr>
+<td><code>02_transcode_media.sh</code></td>
+<td>Transcode H.264/HEVC ↔ DNxHR cho bản Free.</td>
+</tr>
+<tr>
+<td><code>README.md</code></td>
+<td>Tài liệu này.</td>
+</tr>
+</tbody>
+</table>
+</main></body></html>
